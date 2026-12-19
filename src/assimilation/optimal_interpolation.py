@@ -4,33 +4,18 @@ Optimal Interpolation (OI) for JOVIAN-AP.
 This module implements a deterministic, grid-based Optimal Interpolation
 analysis step for the idealised Jovian rotating-flow model.
 
-JOVIAN-AP uses OI to combine:
-
-    background state
-        +
-    observational information
-        ->
-    analysed state
-
-The implementation is intentionally written as a transparent research
-prototype rather than as a black-box data-assimilation library.
-
 Mathematical formulation
 ------------------------
 
-Let x_b be the background state and y the observation vector.
-
-The innovation is
+Innovation:
 
     d = y - H(x_b)
 
-where H is the observation operator.
-
-The OI analysis is
+Analysis:
 
     x_a = x_b + K d
 
-with the gain
+Optimal Interpolation gain:
 
     K = B H^T (H B H^T + R)^(-1)
 
@@ -39,45 +24,23 @@ where:
     B = background-error covariance
     R = observation-error covariance
 
-For the first JOVIAN-AP implementation, observations are represented
-directly on model grid locations. Therefore the observation operator can
-be represented by a sampling operation rather than by explicitly building
-a very large matrix H.
-
-The implementation supports scalar fields such as:
-
-    u
-    v
-    h
-
+The implementation supports scalar fields such as u, v and h,
 and can also operate on a complete state dictionary.
 
-Important scientific limitation
---------------------------------
+Scientific limitation
+---------------------
 
-This implementation uses an isotropic covariance model based on spatial
-distance. It is therefore a controlled OI research baseline, not a claim
-that Jovian atmospheric error covariance is isotropic.
+This implementation uses an isotropic Gaussian covariance model.
+It is a controlled OI research baseline, not a claim that Jovian
+atmospheric error covariance is isotropic.
 
-The covariance model is:
+Background covariance:
 
     B_ij = sigma_b^2 exp[-r_ij^2 / (2 L_b^2)]
 
-where:
-
-    sigma_b = background-error standard deviation
-    L_b     = background correlation length
-    r_ij    = distance between grid point i and observation j
-
-Observation errors are represented by
+Observation covariance:
 
     R = sigma_o^2 I
-
-for independent observations.
-
-This baseline is intentionally simple so that later experiments can
-investigate the effect of observation density, observation noise and
-correlation length separately.
 """
 
 from __future__ import annotations
@@ -90,29 +53,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class OIConfig:
-    """
-    Configuration for the Optimal Interpolation analysis.
-
-    Parameters
-    ----------
-    background_error_std:
-        Standard deviation of the assumed background error.
-
-    observation_error_std:
-        Standard deviation of the observation error.
-
-    correlation_length:
-        Spatial correlation length of the background-error covariance.
-
-    minimum_depth:
-        Minimum physically acceptable shallow-water depth.
-
-    regularization:
-        Small positive value added to the innovation covariance matrix
-        before solving the linear system. This improves numerical
-        conditioning without changing the intended OI formulation
-        appreciably.
-    """
+    """Configuration for Optimal Interpolation."""
 
     background_error_std: float = 1.0
     observation_error_std: float = 0.1
@@ -151,9 +92,7 @@ def _validate_2d_field(
     field: np.ndarray,
     name: str,
 ) -> np.ndarray:
-    """
-    Validate and return a two-dimensional floating-point field.
-    """
+    """Validate and return a two-dimensional floating-point field."""
 
     array = np.asarray(field, dtype=float)
 
@@ -178,18 +117,7 @@ def _validate_observation_locations(
     """
     Validate observation coordinates.
 
-    Parameters
-    ----------
-    observation_locations:
-        Array with shape (N, 2), where each row is (y, x).
-
-    n_observations:
-        Number of observations.
-
-    Returns
-    -------
-    np.ndarray
-        Floating-point coordinate array with shape (N, 2).
+    Coordinates are stored as (y, x).
     """
 
     locations = np.asarray(
@@ -220,19 +148,7 @@ def _validate_observation_locations(
 def _grid_coordinates(
     shape: tuple[int, int],
 ) -> np.ndarray:
-    """
-    Construct model-grid coordinates.
-
-    The returned coordinates use the same convention as JOVIAN-AP
-    observation locations:
-
-        coordinate = (y, x)
-
-    Returns
-    -------
-    np.ndarray
-        Array with shape (ny * nx, 2).
-    """
+    """Construct model-grid coordinates using (y, x) ordering."""
 
     ny, nx = shape
 
@@ -254,14 +170,17 @@ def _nearest_grid_indices(
     observation_locations: np.ndarray,
     shape: tuple[int, int],
 ) -> np.ndarray:
-    """
-    Map continuous observation coordinates to nearest model-grid cells.
-    """
+    """Map continuous observation coordinates to nearest grid cells."""
 
     ny, nx = shape
 
-    y = np.rint(observation_locations[:, 0]).astype(int)
-    x = np.rint(observation_locations[:, 1]).astype(int)
+    y = np.rint(
+        observation_locations[:, 0]
+    ).astype(int)
+
+    x = np.rint(
+        observation_locations[:, 1]
+    ).astype(int)
 
     if np.any(y < 0) or np.any(y >= ny):
         raise ValueError(
@@ -284,18 +203,9 @@ def _background_covariance(
     """
     Construct the background-to-observation covariance matrix.
 
-    This is the matrix corresponding to
+    Each element is:
 
-        B H^T
-
-    for the nearest-grid-point observation operator.
-
-    Each element is
-
-        Cov(x_i, y_j)
-        =
-        sigma_b^2
-        exp[-r_ij^2 / (2 L_b^2)].
+        sigma_b^2 * exp(-r_ij^2 / (2 * L_b^2))
     """
 
     differences = (
@@ -323,14 +233,7 @@ def _observation_covariance(
     observation_locations: np.ndarray,
     config: OIConfig,
 ) -> np.ndarray:
-    """
-    Construct the observation-space covariance matrix.
-
-    For the baseline JOVIAN-AP implementation, observation errors are
-    assumed independent:
-
-        R = sigma_o^2 I
-    """
+    """Construct R = sigma_o^2 I for independent observations."""
 
     n_observations = observation_locations.shape[0]
 
@@ -347,41 +250,7 @@ def optimal_interpolation(
     *,
     config: Optional[OIConfig] = None,
 ) -> np.ndarray:
-    """
-    Perform Optimal Interpolation on a single scalar field.
-
-    Parameters
-    ----------
-    background:
-        Background model field with shape (ny, nx).
-
-    observations:
-        Observation values with shape (N,).
-
-    observation_locations:
-        Observation coordinates with shape (N, 2), using (y, x).
-
-    config:
-        Optional OIConfig instance.
-
-    Returns
-    -------
-    np.ndarray
-        Analysed field with the same shape as `background`.
-
-    Notes
-    -----
-    The analysis equation is
-
-        x_a = x_b + K (y - H x_b)
-
-    with
-
-        K = B H^T (H B H^T + R)^(-1).
-
-    The implementation avoids explicitly constructing H because the
-    observation operator is nearest-grid sampling.
-    """
+    """Perform Optimal Interpolation on a single scalar field."""
 
     if config is None:
         config = OIConfig()
@@ -416,10 +285,12 @@ def optimal_interpolation(
             "At least one observation is required."
         )
 
+    # Construct the model-grid coordinates.
     grid_coordinates = _grid_coordinates(
         background.shape,
     )
 
+    # Map observations to their nearest model-grid cells.
     observation_indices = _nearest_grid_indices(
         locations,
         background.shape,
@@ -427,31 +298,37 @@ def optimal_interpolation(
 
     background_vector = background.ravel()
 
+    # Sample the background at observation locations.
     sampled_background = background_vector[
         observation_indices
     ]
 
+    # Calculate observation-minus-background innovation.
     innovation = (
         observations
         - sampled_background
     )
 
+    # Use the same effective grid locations for the covariance
+    # calculation as those used by the nearest-grid observation operator.
     effective_observation_locations = grid_coordinates[
-    observation_indices
-]
+        observation_indices
+    ]
 
-background_observation_covariance = _background_covariance(
-    grid_coordinates,
-    effective_observation_locations,
-    config,
-)
+    # Construct B H^T.
+    background_observation_covariance = _background_covariance(
+        grid_coordinates,
+        effective_observation_locations,
+        config,
     )
 
+    # Construct R.
     observation_covariance = _observation_covariance(
         locations,
         config,
     )
 
+    # Construct H B H^T + R.
     innovation_covariance = (
         background_observation_covariance[
             observation_indices,
@@ -460,6 +337,7 @@ background_observation_covariance = _background_covariance(
         + observation_covariance
     )
 
+    # Add a small diagonal regularization term if requested.
     if config.regularization > 0.0:
         innovation_covariance = (
             innovation_covariance
@@ -467,11 +345,14 @@ background_observation_covariance = _background_covariance(
             * np.eye(observations.size)
         )
 
+    # Solve the linear system instead of explicitly calculating
+    # the inverse of the innovation covariance matrix.
     gain_innovation = np.linalg.solve(
         innovation_covariance,
         innovation,
     )
 
+    # Calculate the analysis.
     analysis_vector = (
         background_vector
         + background_observation_covariance
@@ -495,37 +376,7 @@ def assimilate_state(
     """
     Apply OI independently to multiple scalar state variables.
 
-    Parameters
-    ----------
-    background_state:
-        Dictionary of model fields, for example:
-
-            {
-                "u": u_background,
-                "v": v_background,
-                "h": h_background,
-            }
-
-    observations:
-        Dictionary containing observations for the same variables.
-
-    observation_locations:
-        Shared observation coordinates with shape (N, 2).
-
-    config:
-        Optional OIConfig instance.
-
-    Returns
-    -------
-    dict[str, np.ndarray]
-        Analysed state.
-
-    Notes
-    -----
     Only variables present in both dictionaries are assimilated.
-
-    This explicit behaviour prevents accidental assimilation of a state
-    variable for which no observations exist.
     """
 
     if not isinstance(background_state, dict):
@@ -571,26 +422,7 @@ def observation_residual(
     """
     Compute observation-minus-model residuals.
 
-    This is useful for evaluating the analysis independently of the
-    assimilation algorithm.
-
-        residual = y - H(x)
-
-    Parameters
-    ----------
-    field:
-        Model field with shape (ny, nx).
-
-    observations:
-        Observation values with shape (N,).
-
-    observation_locations:
-        Observation coordinates with shape (N, 2).
-
-    Returns
-    -------
-    np.ndarray
-        Innovation/residual vector.
+    residual = y - H(x)
     """
 
     field = _validate_2d_field(
