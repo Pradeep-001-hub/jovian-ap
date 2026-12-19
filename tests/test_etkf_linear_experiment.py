@@ -71,9 +71,9 @@ def test_forecast_covariance_matches_analytical_result():
     covariance = ensemble_covariance(perturbations)
 
     expected = np.array([
-        [2.5, 2.5, 1.0],
-        [2.5, 2.5, 1.0],
-        [1.0, 1.0, 1.3],
+        [2.5, 2.5, 1.25],
+        [2.5, 2.5, 1.25],
+        [1.25, 1.25, 1.3],
     ])
 
     np.testing.assert_allclose(
@@ -100,7 +100,7 @@ def test_etkf_analysis_mean_matches_analytical_result():
     expected = np.array([
         10.4545454545,
         4.4545454545,
-        5.5818181818,
+        5.6272727273,
     ])
 
     np.testing.assert_allclose(
@@ -131,9 +131,9 @@ def test_etkf_analysis_covariance_matches_analytical_result():
     )
 
     expected = np.array([
-        [0.2272727273, 0.2272727273, 0.0909090909],
-        [0.2272727273, 0.2272727273, 0.0909090909],
-        [0.0909090909, 0.0909090909, 0.9363636364],
+        [0.2272727273, 0.2272727273, 0.1136363636],
+        [0.2272727273, 0.2272727273, 0.1136363636],
+        [0.1136363636, 0.1136363636, 0.7318181818],
     ])
 
     np.testing.assert_allclose(
@@ -215,7 +215,7 @@ def test_unobserved_variables_receive_cross_covariance_updates():
     analysis_mean, _ = ensemble_statistics(analysis_ensemble)
 
     # The observation directly measures only u.
-    # However, ensemble cross-covariance allows v and h
+    # Ensemble cross-covariance allows v and h
     # to receive analysis corrections.
 
     assert analysis_mean[1] != forecast_mean[1]
