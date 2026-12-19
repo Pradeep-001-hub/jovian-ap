@@ -436,10 +436,15 @@ def optimal_interpolation(
         - sampled_background
     )
 
-    background_observation_covariance = _background_covariance(
-        grid_coordinates,
-        locations,
-        config,
+    effective_observation_locations = grid_coordinates[
+    observation_indices
+]
+
+background_observation_covariance = _background_covariance(
+    grid_coordinates,
+    effective_observation_locations,
+    config,
+)
     )
 
     observation_covariance = _observation_covariance(
