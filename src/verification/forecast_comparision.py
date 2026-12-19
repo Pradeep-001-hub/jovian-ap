@@ -12,7 +12,12 @@ def compare_forecasts(
     assimilated_forecast,
     reference,
 ):
-    """Compare free and assimilated forecasts against one reference."""
+    """
+    Compare free and assimilated forecasts against a reference.
+
+    Returns RMSE, MAE and bias for both forecasts, together with
+    percentage improvement in RMSE and MAE.
+    """
 
     free_forecast = np.asarray(free_forecast, dtype=float)
     assimilated_forecast = np.asarray(
@@ -28,9 +33,14 @@ def compare_forecasts(
             "Both forecasts and the reference must have identical shapes."
         )
 
-    free_metrics = calculate_metrics(free_forecast, reference)
+    free_metrics = calculate_metrics(
+        free_forecast,
+        reference,
+    )
+
     assimilated_metrics = calculate_metrics(
-        assimilated_forecast, reference
+        assimilated_forecast,
+        reference,
     )
 
     improvement = {}
